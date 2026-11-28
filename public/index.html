@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Zombieland</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧟</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="lobby" class="overlay">
+    <div class="panel">
+      <h1>ZOMBIE<span>LAND</span></h1>
+      <p class="tag">Co-op survival for up to 4 players. Hold the line.</p>
+
+      <label class="field">Your name
+        <input id="name" maxlength="16" placeholder="Survivor" autocomplete="off" />
+      </label>
+
+      <button id="quick" class="primary">Quick Play</button>
+      <div class="row">
+        <button id="create">Create Private Room</button>
+      </div>
+      <div class="row">
+        <input id="code" maxlength="6" placeholder="ROOM CODE" autocomplete="off" />
+        <button id="join">Join Room</button>
+      </div>
+      <p id="status"></p>
+
+      <div class="help">
+        <div><b>WASD</b> move</div>
+        <div><b>Mouse</b> aim &middot; <b>Click / Space</b> fire</div>
+        <div><b>1&ndash;8</b>, <b>Q/E</b> or <b>wheel</b> switch weapon</div>
+        <div>Stand next to a downed teammate to revive them</div>
+        <div>New weapons unlock as the waves get harder</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="js/shared.js"></script>
+  <script src="js/client.js"></script>
+</body>
+</html>

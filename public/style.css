@@ -1,0 +1,49 @@
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden; background: #0b0d0a;
+  font-family: 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif; color: #e8e8e0;
+}
+canvas#game { display: block; cursor: none; }
+
+.overlay {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(ellipse at center, rgba(30, 40, 20, 0.85), rgba(0, 0, 0, 0.95));
+  z-index: 10;
+}
+.panel {
+  width: 380px; max-width: 92vw; padding: 28px 28px 20px;
+  background: rgba(20, 22, 18, 0.92); border: 2px solid #3d4a2a; border-radius: 10px;
+  box-shadow: 0 0 60px rgba(120, 200, 60, 0.12);
+}
+h1 {
+  margin: 0; text-align: center; font-size: 46px; letter-spacing: 4px; color: #9ccc65;
+  text-shadow: 3px 3px 0 #3b1a1a, 0 0 18px rgba(156, 204, 101, 0.35);
+}
+h1 span { color: #e53935; }
+.tag { text-align: center; margin: 4px 0 20px; color: #9a9a8a; font-size: 14px; }
+
+.field { display: block; font-size: 13px; color: #b5b5a5; margin-bottom: 14px; }
+input {
+  width: 100%; margin-top: 4px; padding: 10px 12px; font-size: 16px; color: #fff;
+  background: #10120e; border: 1px solid #4a5536; border-radius: 6px; outline: none;
+}
+input:focus { border-color: #9ccc65; }
+#code { text-transform: uppercase; letter-spacing: 3px; margin-top: 0; }
+
+button {
+  width: 100%; padding: 11px; font-size: 15px; font-weight: bold; cursor: pointer;
+  color: #e8e8e0; background: #2c3322; border: 1px solid #55633d; border-radius: 6px;
+}
+button:hover { background: #3a4429; }
+button.primary { background: #7cb342; color: #111; border-color: #9ccc65; font-size: 17px; }
+button.primary:hover { background: #8bc34a; }
+.row { display: flex; gap: 8px; margin-top: 10px; }
+.row button { flex: 1; }
+.row input { flex: 1.2; }
+
+#status { min-height: 20px; margin: 12px 0 4px; text-align: center; color: #ffb74d; font-size: 14px; }
+.help {
+  margin-top: 10px; padding-top: 12px; border-top: 1px solid #2f3626;
+  font-size: 12.5px; color: #8d8d80; line-height: 1.7;
+}
+.help b { color: #c5e1a5; }

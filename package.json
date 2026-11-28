@@ -1,0 +1,22 @@
+{
+  "name": "zombieland",
+  "version": "1.0.0",
+  "description": "Zombieland - a cooperative top-down multiplayer zombie survival shooter",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node --watch server/index.js",
+    "build:static": "node scripts/build-config.js",
+    "smoke": "node scripts/smoke-test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.1"
+  }
+}

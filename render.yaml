@@ -1,0 +1,28 @@
+# Render Blueprint for Zombieland.
+#
+# zombieland-server : Node web service running the game simulation + Socket.IO.
+#                     It also serves the frontend, so this one service alone is a complete deploy.
+# zombieland-web    : Optional standalone static frontend. Set SERVER_URL to the server's
+#                     public URL (e.g. https://zombieland-server.onrender.com) when prompted.
+services:
+  - type: web
+    name: zombieland-server
+    runtime: node
+    plan: free
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: CORS_ORIGIN
+        value: "*"
+
+  - type: web
+    name: zombieland-web
+    runtime: static
+    buildCommand: node scripts/build-config.js
+    staticPublishPath: ./public
+    envVars:
+      - key: SERVER_URL
+        sync: false
