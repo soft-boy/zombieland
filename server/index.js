@@ -11,6 +11,10 @@ const SNAPSHOT_EVERY = 2;  // send a snapshot every N ticks (15 Hz)
 
 const app = express();
 app.use(express.static(path.join(__dirname, '..', 'public')));
+// The browser imports three as an ES module via the import map in index.html. Serving it
+// straight from node_modules keeps `npm install && npm start` a complete deployment;
+// scripts/build-config.js copies the same files into public/ for the static-site build.
+app.use('/vendor/three', express.static(path.join(__dirname, '..', 'node_modules', 'three', 'build')));
 app.get('/health', (_req, res) => res.json({ ok: true, rooms: rooms.size }));
 
 const server = http.createServer(app);
