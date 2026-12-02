@@ -90,6 +90,38 @@
   const ENEMY_TYPES = ['walker', 'runner', 'spitter', 'brute'];
   const PROJ_KINDS = ['rocket', 'grenade', 'spit'];
 
+  // ---------- First-person presentation ----------
+  // The simulation stays flat (x, y). These give the renderer heights in the same
+  // world units, where TILE = 32 is roughly one metre. Client-side only: the server
+  // never reads this block, so it cannot desync the authoritative simulation.
+  const FP = {
+    EYE: 50,
+    WALL_H: 96,
+    CRATE_H: 40,
+    BARRICADE_H: 62,
+    PICKUP_H: 18,
+    MINE_H: 3,
+    EXPLODE_H: 34,
+    PROJ_H: { rocket: 26, grenade: 26, spit: 48 },
+    FOV: 75,
+    VIEWMODEL_FOV: 55,
+    NEAR: 1,
+    FAR: 2400,
+    FOG_NEAR: 240,
+    FOG_FAR: 1500,
+    // Hits are resolved on the flat plane, so vertical look is limited and the
+    // crosshair is drawn where the horizontal aim ray actually goes.
+    PITCH_LIMIT: 0.5,
+    SENSITIVITY: 0.0022,
+    BOB: 3.4,
+    ENEMY: {
+      walker:  { radius: 22, hover: 48, bob: 5, bobRate: 1.6, color: 0x6f9450, emissive: 0x1e2c12, eye: 0xff1a1a },
+      runner:  { radius: 18, hover: 42, bob: 9, bobRate: 2.8, color: 0x9e9e63, emissive: 0x2c2c12, eye: 0xff1a1a },
+      spitter: { radius: 22, hover: 58, bob: 6, bobRate: 1.9, color: 0x7cb342, emissive: 0x3d660d, eye: 0xc6ff00 },
+      brute:   { radius: 34, hover: 54, bob: 4, bobRate: 1.1, color: 0x6d4c72, emissive: 0x301a36, eye: 0xff4081 },
+    },
+  };
+
   // ---------- Collision helpers ----------
   function isSolid(tx, ty) {
     if (tx < 0 || ty < 0 || tx >= MAP_W || ty >= MAP_H) return true;
@@ -151,8 +183,8 @@
   }
 
   return {
-    TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, grid, isGate, SPAWN_POINTS, PLAYER_SPAWN,
-    PLAYER, WEAPONS, WEAPON_ORDER, ENEMIES, ENEMY_TYPES, PROJ_KINDS,
+    TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, grid, isGate, GATES, SPAWN_POINTS, PLAYER_SPAWN,
+    PLAYER, WEAPONS, WEAPON_ORDER, ENEMIES, ENEMY_TYPES, PROJ_KINDS, FP,
     isSolid, solidAt, collideCircle, rayWall, lineOfSight,
   };
 });

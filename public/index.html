@@ -8,12 +8,14 @@
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
+  <!-- three.js mounts its WebGL canvas into #view; #game is the 2D HUD drawn on top -->
+  <div id="view"></div>
   <canvas id="game"></canvas>
 
   <div id="lobby" class="overlay">
     <div class="panel">
       <h1>ZOMBIE<span>LAND</span></h1>
-      <p class="tag">Co-op survival for up to 4 players. Hold the line.</p>
+      <p class="tag">First-person co-op survival for up to 4 players. Hold the line.</p>
 
       <label class="field">Your name
         <input id="name" maxlength="16" placeholder="Survivor" autocomplete="off" />
@@ -30,17 +32,33 @@
       <p id="status"></p>
 
       <div class="help">
-        <div><b>WASD</b> move</div>
-        <div><b>Mouse</b> aim &middot; <b>Click / Space</b> fire</div>
+        <div><b>WASD</b> move &middot; <b>Mouse</b> look &amp; aim</div>
+        <div><b>Click / Space</b> fire &middot; <b>Click</b> to capture the mouse</div>
         <div><b>1&ndash;8</b>, <b>Q/E</b> or <b>wheel</b> switch weapon</div>
+        <div><b>Esc</b> pause and release the mouse</div>
+        <div>Enemies are floating spheres — they hover at eye level</div>
         <div>Stand next to a downed teammate to revive them</div>
         <div>New weapons unlock as the waves get harder</div>
       </div>
     </div>
   </div>
 
+  <div id="pause" class="overlay" style="display: none">
+    <div class="panel">
+      <h2 id="pause-title">PAUSED</h2>
+      <p class="tag">The mouse is released. The game keeps running on the server.</p>
+      <button id="resume" class="primary">Click to play</button>
+      <div class="row">
+        <button id="leave">Leave game</button>
+      </div>
+    </div>
+  </div>
+
   <script src="config.js"></script>
   <script src="js/shared.js"></script>
-  <script src="js/client.js"></script>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three/three.module.js" } }
+  </script>
+  <script type="module" src="js/client.js"></script>
 </body>
 </html>
