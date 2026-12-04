@@ -1,11 +1,15 @@
-# Builds the chunky low-poly zombies for Zombieland inside Blender and exports them as one GLB.
+# Builds the chunky low-poly characters for Zombieland inside Blender and exports them as GLBs.
 #
 # Run inside Blender (Scripting tab, or through the Blender MCP):
-#   exec(compile(open(PATH).read(), PATH, 'exec'), {'__name__': 'zombies'}); then build() / export(path)
+#   ns = {'__name__': 'characters'}; exec(compile(open(PATH).read(), PATH, 'exec'), ns)
+#   ns['build'](); ns['export']('.../public/models/zombies.glb')
+#   ns['build_survivors'](); ns['export_survivors']('.../public/models/survivors.glb')
 #
-# Layout: one armature ("ZombieRig") shared by four skinned meshes (Zombie_walker, Zombie_runner,
-# Zombie_spitter, Zombie_brute) and three clips (Walk, Attack, Die). Every box is weighted to
-# exactly one bone, so limbs stay rigid and blocky like the rest of the game.
+# Zombies: one armature ("ZombieRig") shared by four skinned meshes (Zombie_walker, Zombie_runner,
+# Zombie_spitter, Zombie_brute) and three clips (Walk, Attack, Die).
+# Survivors: the same skeleton layout ("SurvivorRig") shared by four meshes (Survivor_0..3, one
+# per player colour) and three clips (Idle, Run, Down).
+# Every box is weighted to exactly one bone, so limbs stay rigid and blocky like the rest of the game.
 #
 # Conventions: metres, feet on z = 0, character faces +Y in Blender (which becomes -Z in glTF,
 # the direction the client's yawOf() points along). The character's right side is +X (".R").
@@ -76,29 +80,29 @@ def _bone_names():
     return out
 
 
-def _clear():
+def _clear(rig_name=RIG, mesh_prefix='Zombie_', action_prefix='Z_', coll_name=COLL):
     for o in list(bpy.data.objects):
-        if o.name == RIG or o.name.startswith('Zombie_'):
+        if o.name == rig_name or o.name.startswith(mesh_prefix):
             bpy.data.objects.remove(o, do_unlink=True)
     for m in list(bpy.data.meshes):
-        if m.name.startswith('Zombie_') and m.users == 0:
+        if m.name.startswith(mesh_prefix) and m.users == 0:
             bpy.data.meshes.remove(m)
     for a in list(bpy.data.armatures):
-        if a.name.startswith(RIG) and a.users == 0:
+        if a.name.startswith(rig_name) and a.users == 0:
             bpy.data.armatures.remove(a)
     for a in list(bpy.data.actions):
-        if a.name.startswith('Z_'):
+        if a.name.startswith(action_prefix):
             bpy.data.actions.remove(a)
-    coll = bpy.data.collections.get(COLL)
+    coll = bpy.data.collections.get(coll_name)
     if not coll:
-        coll = bpy.data.collections.new(COLL)
+        coll = bpy.data.collections.new(coll_name)
         bpy.context.scene.collection.children.link(coll)
     return coll
 
 
-def _build_rig(coll):
-    arm = bpy.data.armatures.new(RIG)
-    obj = bpy.data.objects.new(RIG, arm)
+def _build_rig(coll, rig_name=RIG):
+    arm = bpy.data.armatures.new(rig_name)
+    obj = bpy.data.objects.new(rig_name, arm)
     coll.objects.link(obj)
     bpy.context.view_layer.objects.active = obj
     bpy.ops.object.mode_set(mode='EDIT')
@@ -121,6 +125,7 @@ class Builder:
 
     def __init__(self, variant):
         self.variant = variant
+        self.name = 'Zombie_' + variant
         self.bm = bmesh.new()
         self.dl = self.bm.verts.layers.deform.verify()
         self.groups = _bone_names()
@@ -157,7 +162,7 @@ class Builder:
             f.material_index = mi
 
     def finish(self, coll, rig):
-        name = 'Zombie_' + self.variant
+        name = self.name
         mesh = bpy.data.meshes.new(name)
         bmesh.ops.recalc_face_normals(self.bm, faces=self.bm.faces)
         obj = bpy.data.objects.new(name, mesh)
@@ -329,9 +334,9 @@ def _mirror(pose):
     return out
 
 
-def _clip(rig, name, keys):
+def _clip(rig, name, keys, prefix='Z_'):
     """keys: list of (frame, pose, root_loc)."""
-    act = bpy.data.actions.new('Z_' + name)
+    act = bpy.data.actions.new(prefix + name)
     rig.animation_data.action = act
     prev = {}
     for frame, pose, loc in keys:
@@ -420,15 +425,7 @@ def _animate(rig):
         pb.location = (0, 0, 0)
 
 
-def build(spread=0.0):
-    """Rebuild everything. `spread` spaces the variants out in X for viewing (export resets it)."""
-    cube = bpy.data.objects.get('Cube')
-    if cube and cube.type == 'MESH' and len(cube.data.vertices) == 8:
-        bpy.data.objects.remove(cube, do_unlink=True)  # Blender's default startup cube
-    coll = _clear()
-    rig = _build_rig(coll)
-    objs = [_build_variant(v, coll, rig) for v in VARIANTS]
-    _animate(rig)
+def _finish_build(rig, objs, spread):
     if rig.mode != 'OBJECT':  # an armature left in edit mode shows only its rest pose
         bpy.context.view_layer.objects.active = rig
         bpy.ops.object.mode_set(mode='OBJECT')
@@ -439,9 +436,21 @@ def build(spread=0.0):
     return rig, objs
 
 
-def export(path):
-    rig = bpy.data.objects[RIG]
-    objs = [bpy.data.objects['Zombie_' + v] for v in VARIANTS]
+def build(spread=0.0):
+    """Rebuild the zombies. `spread` spaces the variants out in X for viewing (export resets it)."""
+    cube = bpy.data.objects.get('Cube')
+    if cube and cube.type == 'MESH' and len(cube.data.vertices) == 8:
+        bpy.data.objects.remove(cube, do_unlink=True)  # Blender's default startup cube
+    coll = _clear()
+    rig = _build_rig(coll)
+    objs = [_build_variant(v, coll, rig) for v in VARIANTS]
+    _animate(rig)
+    return _finish_build(rig, objs, spread)
+
+
+def export(path, rig_name=RIG, mesh_names=None):
+    rig = bpy.data.objects[rig_name]
+    objs = [bpy.data.objects[n] for n in (mesh_names or ['Zombie_' + v for v in VARIANTS])]
     saved = [o.location.copy() for o in objs]
     for o in objs:
         o.location = (0, 0, 0)
@@ -461,3 +470,174 @@ def export(path):
             t.mute = True
         for o, loc in zip(objs, saved):
             o.location = loc
+
+
+# ------------------------------------------------------------------ survivors
+S_COLL = 'Survivors'
+S_RIG = 'SurvivorRig'
+# Jacket colours mirror PLAYER_COLORS in public/js/shared.js; the client re-tints Tint* with
+# the colour the server assigned, so these are for looking at the models in Blender.
+S_TINT = [0x4fc3f7, 0xffb74d, 0xaed581, 0xf06292]
+S_SKIN = [0xe0b48a, 0x8d5a3b, 0xc98f62, 0xf0c9a4]
+S_HAIR = [0x4a3120, 0x1c1714, 0x7a2e1a, 0xe8d36a]
+S_COMMON = {
+    'Jeans': 0x2f3b52, 'Boot': 0x1d1a17, 'Gear': 0x2b2d30, 'Pack': 0x6b5435, 'Gun': 0x17181a,
+    'Face': 0x1a1210,
+}
+
+
+class SurvivorBuilder(Builder):
+    def __init__(self, index):
+        super().__init__(str(index))
+        self.index = index
+        self.name = 'Survivor_%d' % index
+
+    def mat(self, name):
+        i = self.index
+        if name == 'Tint':
+            m = _material('Tint_%d' % i, S_TINT[i])
+        elif name == 'Skin':
+            m = _material('Flesh_%d' % i, S_SKIN[i])
+        elif name == 'Hair':
+            m = _material('Hair_%d' % i, S_HAIR[i])
+        else:
+            m = _material('S_' + name, S_COMMON[name])
+        if m not in self.mats:
+            self.mats.append(m)
+        return self.mats.index(m)
+
+
+def _build_survivor(i, coll, rig):
+    b = SurvivorBuilder(i)
+    tw, sh = 0.46, 1.12
+    front = 0.135
+
+    # ---- pelvis, jacket, belt, pack with straps
+    b.box('root', 'Jeans', (0, 0, 1.0), (0.42, 0.25, 0.2))
+    b.box('spine', 'Tint', (0, 0, 1.29), (tw, 0.27, 0.42), top=(sh, 1.0))
+    b.box('root', 'Gear', (0, 0, 1.09), (0.45, 0.28, 0.05))
+    b.box('spine', 'Pack', (0, -0.2, 1.3), (0.34, 0.15, 0.36))
+    b.box('spine', 'Gear', (0, -0.2, 1.5), (0.36, 0.13, 0.08))
+    for sx in (1, -1):
+        b.box('spine', 'Gear', (sx * 0.15, 0.004, 1.3), (0.05, 0.285, 0.42), top=(1.0, 1.0))
+
+    # ---- arms: jacket sleeves, bare forearms; the right hand carries the gun.
+    # In the rest pose the arm hangs down, so the gun points at the floor; raising the arm
+    # forward in the clips swings the barrel out in front.
+    for sx, s in ((1, '.R'), (-1, '.L')):
+        x = sx * (tw * sh / 2 + 0.075)
+        b.box('upperarm' + s, 'Tint', (x, 0, 1.37), (0.16, 0.18, 0.18))
+        b.box('upperarm' + s, 'Tint', (x, 0, 1.19), (0.145, 0.165, 0.18))
+        b.box('forearm' + s, 'Skin', (x, 0, 0.95), (0.13, 0.15, 0.3))
+        b.box('forearm' + s, 'Gear' if i in (1, 3) else 'Skin', (x, 0.005, 0.74), (0.14, 0.16, 0.13))
+        if sx == 1:
+            b.box('forearm' + s, 'Gun', (x, 0.07, 0.6), (0.055, 0.1, 0.3))
+            b.box('forearm' + s, 'Gun', (x, 0.0, 0.7), (0.05, 0.1, 0.1))
+
+    # ---- legs
+    for sx, s in ((1, '.R'), (-1, '.L')):
+        x = sx * 0.12
+        b.box('thigh' + s, 'Jeans', (x, 0, 0.725), (0.19, 0.21, 0.45))
+        b.box('shin' + s, 'Jeans', (x, 0, 0.34), (0.165, 0.185, 0.34))
+        b.box('shin' + s, 'Boot', (x, 0.035, 0.09), (0.19, 0.3, 0.18))
+
+    # ---- head
+    b.box('head', 'Skin', (0, 0, 1.53), (0.16, 0.16, 0.1))
+    b.box('head', 'Skin', (0, 0, 1.75), (0.36, 0.36, 0.34))
+    face = 0.18
+    if i != 3:
+        for sx in (1, -1):
+            b.box('head', 'Face', (sx * 0.085, face + 0.004, 1.77), (0.06, 0.012, 0.065))
+    b.box('head', 'Face', (0, face + 0.004, 1.655), (0.12, 0.012, 0.022))
+
+    if i == 0:    # baseball cap
+        b.box('head', 'Tint', (0, 0, 1.94), (0.38, 0.38, 0.09))
+        b.box('head', 'Tint', (0, 0.25, 1.905), (0.32, 0.16, 0.03))
+        b.box('head', 'Hair', (0, -0.185, 1.8), (0.37, 0.02, 0.2))
+    elif i == 1:  # beanie and beard
+        b.box('head', 'Tint', (0, 0, 1.93), (0.385, 0.385, 0.11))
+        b.box('head', 'Tint', (0, 0, 2.0), (0.26, 0.26, 0.05))
+        b.box('head', 'Hair', (0, face - 0.005, 1.635), (0.3, 0.05, 0.1))
+    elif i == 2:  # headband and long hair
+        b.box('head', 'Hair', (0, -0.01, 1.945), (0.385, 0.385, 0.07))
+        b.box('head', 'Hair', (0, -0.2, 1.71), (0.34, 0.07, 0.42))
+        b.box('head', 'Tint', (0, 0, 1.875), (0.378, 0.378, 0.05))
+    else:         # mohawk and goggles
+        b.box('head', 'Hair', (0, -0.01, 1.97), (0.08, 0.34, 0.12))
+        b.box('head', 'Gear', (0, 0, 1.775), (0.378, 0.378, 0.06))
+        for sx in (1, -1):
+            b.box('head', 'Tint', (sx * 0.085, face + 0.012, 1.775), (0.11, 0.02, 0.08))
+    return b.finish(coll, rig)
+
+
+def _animate_survivor(rig):
+    bpy.context.scene.render.fps = FPS
+    rig.animation_data_create()
+    clip = lambda name, keys: _clip(rig, name, keys, prefix='S_')
+
+    # Two-handed aim: gun arm straight out, the other hand brought across to steady it.
+    aim = {
+        'upperarm.R': (86, 0, 16), 'forearm.R': (0, 0, 0),
+        'upperarm.L': (66, 0, -30), 'forearm.L': (20, 0, -22),
+    }
+    stand = dict(aim, **{
+        'spine': (-4, 0, 0), 'thigh.R': (-8, 0, 0), 'shin.R': (-4, 0, 0),
+        'thigh.L': (10, 0, 0), 'shin.L': (-10, 0, 0),
+    })
+    breathe = dict(stand, **{'spine': (-6, 0, 0), 'head': (2, 0, 0), 'upperarm.R': (84, 0, 16), 'upperarm.L': (64, 0, -30)})
+    clip('Idle', [(1, stand, (0, 0, -0.01)), (25, breathe, (0, 0, -0.02)), (49, stand, (0, 0, -0.01))])
+
+    contact = dict(aim, **{
+        'spine': (-12, 0, 8), 'head': (4, 0, -6),
+        'thigh.R': (44, 0, 0), 'shin.R': (-14, 0, 0),
+        'thigh.L': (-34, 0, 0), 'shin.L': (-42, 0, 0),
+    })
+    passing = dict(aim, **{
+        'spine': (-10, 0, 0), 'head': (2, 0, 0),
+        'thigh.R': (6, 0, 0), 'shin.R': (-8, 0, 0),
+        'thigh.L': (30, 0, 0), 'shin.L': (-88, 0, 0),
+    })
+    contact2, passing2 = _mirror(contact), _mirror(passing)
+    for k in aim:  # the gun stays in the right hand on both strides
+        contact2[k] = aim[k]
+        passing2[k] = aim[k]
+    clip('Run', [
+        (1, contact, (0, 0, -0.05)), (5, passing, (0, 0, 0.02)),
+        (9, contact2, (0, 0, -0.05)), (13, passing2, (0, 0, 0.02)),
+        (17, contact, (0, 0, -0.05)),
+    ])
+
+    buckle = {
+        'root': (30, 0, 0), 'spine': (-20, 0, 0), 'head': (10, 0, 0),
+        'upperarm.R': (40, -20, 0), 'forearm.R': (30, 0, 0),
+        'upperarm.L': (30, 24, 0), 'forearm.L': (30, 0, 0),
+        'thigh.R': (50, 0, 0), 'shin.R': (-80, 0, 0), 'thigh.L': (40, 0, 0), 'shin.L': (-70, 0, 0),
+    }
+    # Flat on their back, head lifted, one knee up: clearly hurt, clearly not dead.
+    down = {
+        'root': (84, 0, 0), 'spine': (-14, 0, 0), 'head': (-22, 0, 10),
+        'upperarm.R': (8, -58, 0), 'forearm.R': (0, -20, 0),
+        'upperarm.L': (40, 30, 0), 'forearm.L': (70, 0, 0),
+        'thigh.R': (6, -10, 0), 'shin.R': (-6, 0, 0), 'thigh.L': (52, 8, 0), 'shin.L': (-96, 0, 0),
+    }
+    clip('Down', [
+        (1, stand, (0, 0, -0.01)), (5, buckle, (0, -0.1, -0.35)),
+        (11, down, (0, -0.25, -0.82)), (13, down, (0, -0.25, -0.82)),
+    ])
+
+    for pb in rig.pose.bones:
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0)
+
+
+def build_survivors(spread=0.0):
+    """Rebuild the four survivors (one per player colour)."""
+    coll = _clear(S_RIG, 'Survivor_', 'S_', S_COLL)
+    rig = _build_rig(coll, S_RIG)
+    objs = [_build_survivor(i, coll, rig) for i in range(4)]
+    _animate_survivor(rig)
+    return _finish_build(rig, objs, spread)
+
+
+def export_survivors(path):
+    export(path, S_RIG, ['Survivor_%d' % i for i in range(4)])

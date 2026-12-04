@@ -2,11 +2,9 @@
 const ZL = require('../public/js/shared.js');
 const {
   TILE, MAP_W, MAP_H, grid, WEAPONS, WEAPON_ORDER, ENEMIES, ENEMY_TYPES, PROJ_KINDS,
-  PLAYER, SPAWN_POINTS, PLAYER_SPAWN,
+  PLAYER, PLAYER_COLORS: COLORS, MAX_PLAYERS, SPAWN_POINTS, PLAYER_SPAWN,
 } = ZL;
 
-const COLORS = ['#4fc3f7', '#ffb74d', '#aed581', '#f06292'];
-const MAX_PLAYERS = 4;
 const REVIVE_TIME = 2.5;
 const BLEED_TIME = 30;
 const REVIVE_RANGE = 48;

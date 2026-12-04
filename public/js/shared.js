@@ -67,6 +67,10 @@
 
   // ---------- Definitions ----------
   const PLAYER = { r: 13, speed: 175, hp: 100 };
+  // One colour per seat: a room holds as many survivors as there are colours, and the client
+  // picks the matching survivor model (cap, beanie, headband, mohawk) by index.
+  const PLAYER_COLORS = ['#4fc3f7', '#ffb74d', '#aed581', '#f06292'];
+  const MAX_PLAYERS = PLAYER_COLORS.length;
 
   // Weapons in slot order. unlock = wave number at which the team gets the weapon.
   const WEAPONS = {
@@ -186,7 +190,7 @@
 
   return {
     TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, grid, isGate, GATES, SPAWN_POINTS, PLAYER_SPAWN,
-    PLAYER, WEAPONS, WEAPON_ORDER, ENEMIES, ENEMY_TYPES, PROJ_KINDS, FP,
+    PLAYER, PLAYER_COLORS, MAX_PLAYERS, WEAPONS, WEAPON_ORDER, ENEMIES, ENEMY_TYPES, PROJ_KINDS, FP,
     isSolid, solidAt, collideCircle, rayWall, lineOfSight,
   };
 });

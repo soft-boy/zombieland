@@ -10,7 +10,7 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 const {
   TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, grid, isGate, GATES,
-  WEAPONS, WEAPON_ORDER, ENEMIES, ENEMY_TYPES, PROJ_KINDS, PLAYER, FP,
+  WEAPONS, WEAPON_ORDER, ENEMIES, ENEMY_TYPES, PROJ_KINDS, PLAYER, PLAYER_COLORS, MAX_PLAYERS, FP,
 } = window.ZL;
 
 const CFG = window.ZL_CONFIG || {};
@@ -352,7 +352,7 @@ function addShadow(parent, radius, y) {
 }
 
 // ---- zombies ----
-// Chunky rigged models from public/models/zombies.glb (built by scripts/blender/zombies.py):
+// Chunky rigged models from public/models/zombies.glb (built by scripts/blender/characters.py):
 // one skeleton shared by one mesh per enemy type, plus Walk / Attack / Die clips. Until the
 // file has loaded, or if it fails to, zombies fall back to the original floating spheres.
 const sphereGeo = new THREE.SphereGeometry(1, 24, 16);
@@ -511,25 +511,77 @@ const ringGeo = new THREE.RingGeometry(1, 1.35, 28);
 ringGeo.rotateX(-Math.PI / 2);
 const players = new Map();
 
+// Chunky rigged survivors from public/models/survivors.glb (scripts/blender/characters.py):
+// four looks on one skeleton, one per PLAYER_COLORS seat, with Idle / Run / Down clips.
+// Capsule figures stand in until the file has loaded, or if it fails to.
+let survivorAsset = null;
+new GLTFLoader().load('models/survivors.glb', (gltf) => {
+  const clips = {};
+  for (const c of gltf.animations) clips[c.name] = c;
+  if (clips.Idle && clips.Run && clips.Down) survivorAsset = { scene: gltf.scene, clips };
+  else console.warn('survivors.glb is missing an Idle/Run/Down clip; using capsules');
+}, undefined, (err) => console.warn('survivor model failed to load; using capsules', err));
+// One Run cycle covers about this many world units per second at full stride.
+const RUN_PACE = 117;
+
 function makePlayer(p) {
   const holder = new THREE.Group();
-  const figure = new THREE.Group();
-  const col = new THREE.Color(p.col || '#4fc3f7');
+  const col = new THREE.Color(p.col || PLAYER_COLORS[0]);
+  const rec = { holder, col, model: !!survivorAsset, mats: [], flash: 0 };
 
-  const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.75, metalness: 0.05 });
-  const body = new THREE.Mesh(capsuleGeo, bodyMat);
-  body.position.y = 22;
-  figure.add(body);
+  if (survivorAsset) {
+    const figure = cloneSkinned(survivorAsset.scene);
+    const seat = Math.max(0, PLAYER_COLORS.indexOf(p.col));
+    const keep = `Survivor_${seat}`;
+    const drop = [];
+    figure.traverse((o) => { if (o.name.startsWith('Survivor_') && !o.name.startsWith(keep)) drop.push(o); });
+    for (const o of drop) o.removeFromParent();
+    rec.tints = [];
+    figure.traverse((o) => {
+      if (!o.isMesh) return;
+      o.frustumCulled = false; // bounds are for the rest pose, not a downed body
+      if (!o.material.name.startsWith('Tint')) return;
+      const m = o.material.clone(); // per player: carries their colour and muzzle flash
+      // Pastel seat colours blow out to near-white under the scene lights, so deepen them.
+      m.color.copy(col).multiplyScalar(0.55);
+      rec.tints.push(m);
+      rec.mats.push(m);
+      o.material = m;
+    });
+    figure.scale.setScalar(32);
+    rec.figure = figure;
+    rec.mixer = new THREE.AnimationMixer(figure);
+    rec.idle = rec.mixer.clipAction(survivorAsset.clips.Idle);
+    rec.run = rec.mixer.clipAction(survivorAsset.clips.Run);
+    rec.down = rec.mixer.clipAction(survivorAsset.clips.Down);
+    rec.down.setLoop(THREE.LoopOnce, 1);
+    rec.down.clampWhenFinished = true;
+    rec.idle.play();
+    rec.run.play();
+    rec.run.setEffectiveWeight(0);
+    rec.downW = 0; rec.wasDown = false; rec.px = null; rec.pz = null; rec.speed = 0;
+    holder.add(figure);
+  } else {
+    const figure = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.75, metalness: 0.05 });
+    const body = new THREE.Mesh(capsuleGeo, bodyMat);
+    body.position.y = 22;
+    figure.add(body);
 
-  const head = new THREE.Mesh(headGeo, new THREE.MeshStandardMaterial({ color: 0xe0b48a, roughness: 0.85 }));
-  head.position.y = 50;
-  figure.add(head);
+    const headMat = new THREE.MeshStandardMaterial({ color: 0xe0b48a, roughness: 0.85 });
+    const head = new THREE.Mesh(headGeo, headMat);
+    head.position.y = 50;
+    figure.add(head);
 
-  const gun = new THREE.Mesh(gunBoxGeo, new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.5, metalness: 0.6 }));
-  gun.position.set(5, 34, -10);
-  figure.add(gun);
-
-  holder.add(figure);
+    const gunMat = new THREE.MeshStandardMaterial({ color: 0x24262a, roughness: 0.5, metalness: 0.6 });
+    const gun = new THREE.Mesh(gunBoxGeo, gunMat);
+    gun.position.set(5, 34, -10);
+    figure.add(gun);
+    rec.figure = figure;
+    rec.bodyMat = bodyMat;
+    rec.mats.push(bodyMat, headMat, gunMat);
+    holder.add(figure);
+  }
   addShadow(holder, 15, 0.5);
 
   const downMat = new THREE.MeshBasicMaterial({
@@ -541,14 +593,22 @@ function makePlayer(p) {
   ring.position.y = 0.8;
   holder.add(ring);
 
-  const nameMat = new THREE.SpriteMaterial({ map: nameTexture(p.n, p.col || '#4fc3f7'), transparent: true, depthWrite: false });
+  const nameMat = new THREE.SpriteMaterial({ map: nameTexture(p.n, p.col || PLAYER_COLORS[0]), transparent: true, depthWrite: false });
   const name = new THREE.Sprite(nameMat);
   name.scale.set(52, 52 * (nameMat.map.image.height / nameMat.map.image.width), 1);
   name.position.y = 76;
   holder.add(name);
 
+  rec.mats.push(downMat, nameMat);
+  Object.assign(rec, { ring, downMat, name, nameMat });
   scene.add(holder);
-  return { holder, figure, bodyMat, ring, downMat, name, nameMat, flash: 0 };
+  return rec;
+}
+
+function disposePlayer(rec) {
+  scene.remove(rec.holder);
+  for (const m of rec.mats) m.dispose();
+  if (rec.mixer) { rec.mixer.stopAllAction(); rec.mixer.uncacheRoot(rec.figure); }
 }
 
 // ---- pickups / mines / barricades / projectiles ----
@@ -905,7 +965,7 @@ function onJoined(res) {
   yaw = 0; pitch = 0; eyeY = FP.EYE;
   fx.feed.length = 0;
   showGun('pistol');
-  pushFeed(`Joined room ${roomCode}. Share the code with friends!`, '#c5e1a5');
+  pushFeed(`Joined room ${roomCode}. Share the code with friends (up to ${MAX_PLAYERS} players).`, '#c5e1a5');
   setPause('CLICK TO PLAY');
 }
 
@@ -1154,7 +1214,11 @@ function handleEvent(ev) {
       break;
     }
     case 'ss': blood(ev[1], ev[2], FP.EYE, 6, '#9ccc65'); break;
-    case 'j': pushFeed(`${ev[1]} joined`, '#81d4fa'); break;
+    case 'j': {
+      const n = snaps.length ? snaps[snaps.length - 1].d.p.length : 0;
+      pushFeed(n ? `${ev[1]} joined (${n}/${MAX_PLAYERS} players)` : `${ev[1]} joined`, '#81d4fa');
+      break;
+    }
     case 'l': pushFeed(`${ev[1]} left`, '#90a4ae'); break;
   }
 }
@@ -1472,17 +1536,47 @@ function syncWorld(dt, now) {
       if (p.id === myId) continue;
       seenP.add(p.id);
       let rec = players.get(p.id);
-      if (!rec) { rec = makePlayer(p); players.set(p.id, rec); }
+      if (!rec || rec.model !== !!survivorAsset) {
+        if (rec) disposePlayer(rec);
+        rec = makePlayer(p);
+        players.set(p.id, rec);
+      }
       rec.holder.visible = p.st !== 2;
       if (p.st === 2) continue;
-      rec.holder.position.set(WX(p.x), 0, WZ(p.y));
+      const wx = WX(p.x), wz = WZ(p.y);
+      rec.holder.position.set(wx, 0, wz);
       rec.holder.rotation.y = yawOf(p.a);
       const down = p.st === 1;
-      rec.figure.rotation.z = down ? Math.PI / 2 : 0;
-      rec.figure.position.y = down ? 11 : 0;
       const fl = fx.flash[p.id] > 0 ? 1 : 0;
       rec.flash = Math.max(fl, rec.flash - dt * 6);
-      rec.bodyMat.emissive.setRGB(rec.flash * 0.9, rec.flash * 0.8, rec.flash * 0.5);
+
+      if (rec.model) {
+        // Blend idle and run by how fast they are really moving; going down plays the
+        // collapse once and holds it until a teammate gets them back up.
+        if (rec.px !== null && dt > 0) {
+          const v = Math.hypot(wx - rec.px, wz - rec.pz) / dt;
+          rec.speed += (v - rec.speed) * Math.min(1, dt * 8);
+        }
+        rec.px = wx; rec.pz = wz;
+        if (down && !rec.wasDown) rec.down.reset().play();
+        rec.wasDown = down;
+        rec.downW += ((down ? 1 : 0) - rec.downW) * Math.min(1, dt * 10);
+        const runW = clamp(rec.speed / 70, 0, 1);
+        rec.idle.setEffectiveWeight((1 - rec.downW) * (1 - runW));
+        rec.run.setEffectiveWeight((1 - rec.downW) * runW);
+        rec.down.setEffectiveWeight(rec.downW);
+        rec.run.timeScale = clamp(rec.speed / RUN_PACE, 0.6, 1.8);
+        rec.mixer.update(dt);
+        // A faint self-glow keeps teammates readable in the dark; firing flashes it warm.
+        for (const m of rec.tints) {
+          m.emissive.copy(rec.col).multiplyScalar(0.06);
+          m.emissive.r += rec.flash * 0.28; m.emissive.g += rec.flash * 0.22; m.emissive.b += rec.flash * 0.1;
+        }
+      } else {
+        rec.figure.rotation.z = down ? Math.PI / 2 : 0;
+        rec.figure.position.y = down ? 11 : 0;
+        rec.bodyMat.emissive.setRGB(rec.flash * 0.9, rec.flash * 0.8, rec.flash * 0.5);
+      }
       rec.downMat.opacity = down ? 0.45 + Math.sin(now / 150) * 0.25 : 0;
       rec.ring.visible = down;
       rec.name.visible = !down;
@@ -1490,9 +1584,7 @@ function syncWorld(dt, now) {
     const deadP = [];
     for (const id of players.keys()) if (!seenP.has(id)) deadP.push(id);
     for (const id of deadP) {
-      const rec = players.get(id);
-      scene.remove(rec.holder);
-      rec.bodyMat.dispose(); rec.downMat.dispose(); rec.nameMat.dispose();
+      disposePlayer(players.get(id));
       players.delete(id);
     }
 
@@ -1736,7 +1828,8 @@ function drawHUD(now) {
   else if (d.s === 'intermission') ctx.fillText(`Next wave in ${d.tm}s`, 24, 64);
   else ctx.fillText(`Restarting in ${d.tm}s`, 24, 64);
   ctx.fillStyle = '#888'; ctx.font = '11px sans-serif';
-  ctx.fillText(`Room ${roomCode} · ${ping}ms · Esc to pause`, 24, 80);
+  const seats = rendered ? ` · ${rendered.players.length}/${MAX_PLAYERS} players` : '';
+  ctx.fillText(`Room ${roomCode}${seats} · ${ping}ms · Esc to pause`, 24, 80);
 
   // kill feed
   let fy = 112;

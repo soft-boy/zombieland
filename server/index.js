@@ -3,7 +3,7 @@ const path = require('path');
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
-const { Room } = require('./game');
+const { Room, MAX_PLAYERS } = require('./game');
 
 const PORT = process.env.PORT || 3000;
 const TICK_RATE = 30;      // simulation ticks per second
@@ -72,7 +72,9 @@ io.on('connection', (socket) => {
       rooms.set(target.code, target);
     }
 
-    if (target.full) return ack({ error: 'Room is full (4 players max)' });
+    if (target.full) {
+      return ack({ error: `Room ${target.code} is full — rooms hold ${MAX_PLAYERS} players max. Try Quick Play or create a new room.` });
+    }
     room = target;
     room.addPlayer(socket.id, name);
     socket.join(room.code);
