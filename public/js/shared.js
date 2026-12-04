@@ -114,11 +114,13 @@
     PITCH_LIMIT: 0.5,
     SENSITIVITY: 0.0022,
     BOB: 3.4,
+    // scale: world units per model metre; height: top of the model's head. radius, hover and
+    // bob size the shadow and effects, and the sphere stand-in used before the model loads.
     ENEMY: {
-      walker:  { radius: 22, hover: 48, bob: 5, bobRate: 1.6, color: 0x6f9450, emissive: 0x1e2c12, eye: 0xff1a1a },
-      runner:  { radius: 18, hover: 42, bob: 9, bobRate: 2.8, color: 0x9e9e63, emissive: 0x2c2c12, eye: 0xff1a1a },
-      spitter: { radius: 22, hover: 58, bob: 6, bobRate: 1.9, color: 0x7cb342, emissive: 0x3d660d, eye: 0xc6ff00 },
-      brute:   { radius: 34, hover: 54, bob: 4, bobRate: 1.1, color: 0x6d4c72, emissive: 0x301a36, eye: 0xff4081 },
+      walker:  { scale: 32, height: 64, radius: 22, hover: 48, bob: 5, bobRate: 1.6, color: 0x6f9450, emissive: 0x1e2c12, eye: 0xff1a1a },
+      runner:  { scale: 30, height: 59, radius: 18, hover: 42, bob: 9, bobRate: 2.8, color: 0x9e9e63, emissive: 0x2c2c12, eye: 0xff1a1a },
+      spitter: { scale: 33, height: 67, radius: 22, hover: 58, bob: 6, bobRate: 1.9, color: 0x7cb342, emissive: 0x3d660d, eye: 0xc6ff00 },
+      brute:   { scale: 44, height: 82, radius: 34, hover: 54, bob: 4, bobRate: 1.1, color: 0x6d4c72, emissive: 0x301a36, eye: 0xff4081 },
     },
   };
 

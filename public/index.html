@@ -36,7 +36,7 @@
         <div><b>Click / Space</b> fire &middot; <b>Click</b> to capture the mouse</div>
         <div><b>1&ndash;8</b>, <b>Q/E</b> or <b>wheel</b> switch weapon</div>
         <div><b>Esc</b> pause and release the mouse</div>
-        <div>Enemies are floating spheres — they hover at eye level</div>
+        <div>Zombies shamble in through the gates — don't let them reach you</div>
         <div>Stand next to a downed teammate to revive them</div>
         <div>New weapons unlock as the waves get harder</div>
       </div>
@@ -57,7 +57,10 @@
   <script src="config.js"></script>
   <script src="js/shared.js"></script>
   <script type="importmap">
-    { "imports": { "three": "./vendor/three/three.module.js" } }
+    { "imports": {
+      "three": "./vendor/three/three.module.js",
+      "three/addons/": "./vendor/three/addons/"
+    } }
   </script>
   <script type="module" src="js/client.js"></script>
 </body>

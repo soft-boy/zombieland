@@ -26,4 +26,18 @@ for (const f of THREE_FILES) {
   }
   fs.copyFileSync(src, path.join(VENDOR_OUT, f));
 }
-console.log(`Vendored ${THREE_FILES.join(', ')} into ${VENDOR_OUT}`);
+
+// The GLTF loader for the zombie models, served under the import map's "three/addons/" prefix.
+const ADDONS_SRC = path.join(__dirname, '..', 'node_modules', 'three', 'examples', 'jsm');
+const ADDON_FILES = ['loaders/GLTFLoader.js', 'utils/BufferGeometryUtils.js', 'utils/SkeletonUtils.js'];
+for (const f of ADDON_FILES) {
+  const src = path.join(ADDONS_SRC, f);
+  if (!fs.existsSync(src)) {
+    console.error(`Missing ${src} — run npm install first.`);
+    process.exit(1);
+  }
+  const dest = path.join(VENDOR_OUT, 'addons', f);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.copyFileSync(src, dest);
+}
+console.log(`Vendored ${THREE_FILES.concat(ADDON_FILES).join(', ')} into ${VENDOR_OUT}`);

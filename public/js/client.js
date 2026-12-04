@@ -5,10 +5,12 @@
 // Bullets are resolved by the server on the flat plane, so vertical look is limited and
 // the crosshair is drawn where the horizontal aim ray actually goes (see crosshairPos).
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 
 const {
   TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, grid, isGate, GATES,
-  WEAPONS, WEAPON_ORDER, ENEMY_TYPES, PROJ_KINDS, PLAYER, FP,
+  WEAPONS, WEAPON_ORDER, ENEMIES, ENEMY_TYPES, PROJ_KINDS, PLAYER, FP,
 } = window.ZL;
 
 const CFG = window.ZL_CONFIG || {};
@@ -349,13 +351,84 @@ function addShadow(parent, radius, y) {
   return m;
 }
 
-// ---- zombies (floating spheres) ----
+// ---- zombies ----
+// Chunky rigged models from public/models/zombies.glb (built by scripts/blender/zombies.py):
+// one skeleton shared by one mesh per enemy type, plus Walk / Attack / Die clips. Until the
+// file has loaded, or if it fails to, zombies fall back to the original floating spheres.
 const sphereGeo = new THREE.SphereGeometry(1, 24, 16);
 const eyeGeo = new THREE.SphereGeometry(1, 8, 6);
 const DAMAGE_TINT = new THREE.Color(0x5a0d0d);
 const zombies = new Map();
+const corpses = []; // model zombies playing their death clip before being removed
+const MAX_CORPSES = 40;
+// One Walk cycle covers about this many world units at scale 32 (two ~0.85 m steps).
+const WALK_STRIDE = 53;
 
-function makeZombie(type) {
+let zombieAsset = null;
+new GLTFLoader().load('models/zombies.glb', (gltf) => {
+  const clips = {};
+  for (const c of gltf.animations) clips[c.name] = c;
+  if (clips.Walk && clips.Attack && clips.Die) zombieAsset = { scene: gltf.scene, clips };
+  else console.warn('zombies.glb is missing a Walk/Attack/Die clip; using spheres');
+}, undefined, (err) => console.warn('zombie model failed to load; using spheres', err));
+
+// Eyes and acid boils are unlit so they glow through the fog; shared per colour.
+const unlitMats = new Map();
+function unlitMat(color) {
+  let m = unlitMats.get(color);
+  if (!m) { m = new THREE.MeshBasicMaterial({ color }); unlitMats.set(color, m); }
+  return m;
+}
+
+function makeZombie(type, seed) {
+  return zombieAsset ? makeModelZombie(type, seed) : makeSphereZombie(type);
+}
+
+function makeModelZombie(type, seed) {
+  const S = FP.ENEMY[type] || FP.ENEMY.walker;
+  const holder = new THREE.Group();
+  const body = cloneSkinned(zombieAsset.scene);
+
+  // The file holds every variant on the one skeleton; keep only this type's mesh.
+  const keep = `Zombie_${FP.ENEMY[type] ? type : 'walker'}`;
+  const drop = [];
+  body.traverse((o) => { if (o.name.startsWith('Zombie_') && !o.name.startsWith(keep)) drop.push(o); });
+  for (const o of drop) o.removeFromParent();
+
+  const mats = [];
+  body.traverse((o) => {
+    if (!o.isMesh) return;
+    o.frustumCulled = false; // bounds are for the rest pose, not a lunging or fallen body
+    const src = o.material;
+    if (src.name.startsWith('Eye') || src.name.startsWith('Glow')) { o.material = unlitMat(S.eye); return; }
+    const m = src.clone(); // per zombie, so damage tint and hit flash stay individual
+    if (src.name.startsWith('Skin')) m.color.setHex(S.color);
+    m.userData.base = m.color.clone();
+    m.emissive.copy(m.color);
+    m.emissiveIntensity = 0.2;
+    mats.push(m);
+    o.material = m;
+  });
+
+  const mixer = new THREE.AnimationMixer(body);
+  const walk = mixer.clipAction(zombieAsset.clips.Walk);
+  const attack = mixer.clipAction(zombieAsset.clips.Attack);
+  walk.play();
+  attack.play();
+  attack.setEffectiveWeight(0);
+  walk.time = ((seed || 0) * 0.37) % zombieAsset.clips.Walk.duration; // keep the horde out of step
+
+  body.scale.setScalar(S.scale);
+  holder.add(body);
+  const shadow = addShadow(holder, S.radius * 0.85);
+  scene.add(holder);
+  return {
+    type, S, model: true, holder, body, mats, mixer, walk, attack, shadow,
+    lastHp: 100, flash: 0, atk: 0, px: null, pz: null, speed: (ENEMIES[type] || ENEMIES.walker).speed, t: 0,
+  };
+}
+
+function makeSphereZombie(type) {
   const S = FP.ENEMY[type] || FP.ENEMY.walker;
   const holder = new THREE.Group();
   const body = new THREE.Group();
@@ -386,7 +459,48 @@ function makeZombie(type) {
   holder.add(body);
   const shadow = addShadow(holder, S.radius * 1.2);
   scene.add(holder);
-  return { type, S, holder, body, mesh, mat, glowMat, shadow, lastHp: 100, flash: 0 };
+  return { type, S, model: false, holder, body, mesh, mat, mats: [mat, eyeMat, glowMat], glowMat, shadow, lastHp: 100, flash: 0 };
+}
+
+function disposeZombie(rec) {
+  scene.remove(rec.holder);
+  for (const m of rec.mats) m.dispose();
+  if (rec.mixer) { rec.mixer.stopAllAction(); rec.mixer.uncacheRoot(rec.body); }
+}
+
+// A zombie that left the snapshot: model zombies topple over, then sink into the floor.
+function killZombie(rec) {
+  if (!rec.model) { disposeZombie(rec); return; }
+  rec.walk.stop();
+  rec.attack.stop();
+  const die = rec.mixer.clipAction(zombieAsset.clips.Die);
+  die.setLoop(THREE.LoopOnce, 1);
+  die.clampWhenFinished = true;
+  die.play();
+  rec.shadow.visible = false;
+  rec.body.scale.setScalar(rec.S.scale);
+  for (const m of rec.mats) { m.color.copy(m.userData.base).lerp(DAMAGE_TINT, 0.45); m.emissiveIntensity = 0.2; }
+  rec.t = 0;
+  corpses.push(rec);
+  if (corpses.length > MAX_CORPSES) disposeZombie(corpses.shift());
+}
+
+function updateCorpses(dt) {
+  for (let i = corpses.length - 1; i >= 0; i--) {
+    const rec = corpses[i];
+    rec.t += dt;
+    rec.mixer.update(dt);
+    if (rec.t > 1.4) rec.holder.position.y = -(rec.t - 1.4) * rec.S.scale * 0.8;
+    if (rec.t > 2.1) { disposeZombie(rec); corpses.splice(i, 1); }
+  }
+}
+
+// True when a living survivor is within a zombie's melee reach.
+function survivorWithin(st, x, y, reach) {
+  for (const p of st.players) {
+    if (p.st !== 2 && Math.hypot(p.x - x, p.y - y) < reach) return true;
+  }
+  return false;
 }
 
 // ---- other survivors ----
@@ -1294,37 +1408,61 @@ function syncWorld(dt, now) {
   rendered = st;
 
   // ---- zombies
+  updateCorpses(dt);
   if (st) {
     const seenZ = new Set();
     for (const z of st.zombies) {
       seenZ.add(z.id);
       const type = ENEMY_TYPES[z.t] || 'walker';
       let rec = zombies.get(z.id);
-      if (!rec || rec.type !== type) {
-        if (rec) { scene.remove(rec.holder); rec.mat.dispose(); rec.glowMat.dispose(); }
-        rec = makeZombie(type);
+      if (!rec || rec.type !== type || rec.model !== !!zombieAsset) {
+        if (rec) disposeZombie(rec);
+        rec = makeZombie(type, z.id);
         zombies.set(z.id, rec);
       }
       const S = rec.S;
-      const hover = S.hover + Math.sin(now / 1000 * S.bobRate + z.id * 1.7) * S.bob;
-      rec.holder.position.set(WX(z.x), 0, WZ(z.y));
-      rec.body.position.y = hover;
+      const wx = WX(z.x), wz = WZ(z.y);
+      rec.holder.position.set(wx, 0, wz);
       rec.body.rotation.y = yawOf(z.a);
       if (z.hp < rec.lastHp - 0.5) rec.flash = 1;
       rec.lastHp = z.hp;
       rec.flash = Math.max(0, rec.flash - dt * 4.5);
       const dmg = clamp(1 - z.hp / 100, 0, 1);
-      rec.mat.color.setHex(S.color).lerp(DAMAGE_TINT, dmg * 0.55);
-      rec.mat.emissiveIntensity = 0.7 + rec.flash * 4;
-      rec.mesh.scale.setScalar(S.radius * (1 + rec.flash * 0.12));
-      rec.glowMat.opacity = 0.1 + rec.flash * 0.4;
-      rec.shadow.scale.setScalar(S.radius * (1.2 - (hover - S.hover + S.bob) * 0.012));
+
+      if (rec.model) {
+        // Legs keep pace with how fast it is really moving; a zombie that has reached a
+        // survivor, or is stuck clawing at a barricade, blends into the attack clip.
+        if (rec.px !== null && dt > 0) {
+          const v = Math.hypot(wx - rec.px, wz - rec.pz) / dt;
+          rec.speed += (v - rec.speed) * Math.min(1, dt * 6);
+        }
+        rec.px = wx; rec.pz = wz;
+        const E = ENEMIES[type] || ENEMIES.walker;
+        const attacking = rec.speed < 6 || survivorWithin(st, z.x, z.y, E.r + PLAYER.r + 16);
+        rec.atk += ((attacking ? 1 : 0) - rec.atk) * Math.min(1, dt * 8);
+        rec.walk.setEffectiveWeight(1 - rec.atk);
+        rec.attack.setEffectiveWeight(rec.atk);
+        rec.walk.timeScale = clamp(rec.speed / (WALK_STRIDE * S.scale / 32), 0.4, 3);
+        rec.mixer.update(dt);
+        for (const m of rec.mats) {
+          m.color.copy(m.userData.base).lerp(DAMAGE_TINT, dmg * 0.45);
+          m.emissiveIntensity = 0.2 + rec.flash * 2.2;
+        }
+        rec.body.scale.setScalar(S.scale * (1 + rec.flash * 0.06));
+      } else {
+        const hover = S.hover + Math.sin(now / 1000 * S.bobRate + z.id * 1.7) * S.bob;
+        rec.body.position.y = hover;
+        rec.mat.color.setHex(S.color).lerp(DAMAGE_TINT, dmg * 0.55);
+        rec.mat.emissiveIntensity = 0.7 + rec.flash * 4;
+        rec.mesh.scale.setScalar(S.radius * (1 + rec.flash * 0.12));
+        rec.glowMat.opacity = 0.1 + rec.flash * 0.4;
+        rec.shadow.scale.setScalar(S.radius * (1.2 - (hover - S.hover + S.bob) * 0.012));
+      }
     }
     const deadZ = [];
     for (const id of zombies.keys()) if (!seenZ.has(id)) deadZ.push(id);
     for (const id of deadZ) {
-      const rec = zombies.get(id);
-      scene.remove(rec.holder); rec.mat.dispose(); rec.glowMat.dispose();
+      killZombie(zombies.get(id));
       zombies.delete(id);
     }
 
@@ -1549,7 +1687,7 @@ function drawWorldLabels() {
   for (const z of rendered.zombies) {
     if (z.hp >= 100) continue;
     const S = FP.ENEMY[ENEMY_TYPES[z.t] || 'walker'] || FP.ENEMY.walker;
-    const p = toScreen(WX(z.x), S.hover + S.radius + 12, WZ(z.y));
+    const p = toScreen(WX(z.x), zombieAsset ? S.height + 8 : S.hover + S.radius + 12, WZ(z.y));
     if (!p) continue;
     const w = clamp(900 / p.d, 12, 60);
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(p.x - w / 2, p.y, w, 4);
